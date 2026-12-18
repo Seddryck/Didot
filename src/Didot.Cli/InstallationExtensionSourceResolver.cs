@@ -34,7 +34,8 @@ public class InstallationExtensionSourceResolver
                 .Select(x => new RegisteredExtensionSource(
                     x.Id,
                     x.Name,
-                    NormalizePath(x.Assembly)
+                    NormalizePath(x.Assembly),
+                    x.Configuration
                 ))
                 .ToList();
         }

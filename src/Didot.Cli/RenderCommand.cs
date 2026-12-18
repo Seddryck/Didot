@@ -33,6 +33,7 @@ public class RenderCommand : RootCommand
         command.Options.Add(options.ParserExtensions);
         command.Options.Add(options.ParserParams);
         command.Options.Add(options.Output);
+        command.Options.Add(options.ExtensionSteps);
 
         command.Validators.Add(result =>
         {
@@ -100,7 +101,8 @@ public class RenderCommand : RootCommand
                     parseResult.GetValue(options.Parser)!,
                     parseResult.GetValue(options.ParserExtensions) ?? [],
                     parseResult.GetValue(options.ParserParams) ?? [],
-                    parseResult.GetValue(options.Output)!
+                    parseResult.GetValue(options.Output)!,
+                    parseResult.GetResult(options.ExtensionSteps) is null ? null : parseResult.GetValue(options.ExtensionSteps)
                 );
 
                 return (int)CliExitCode.Success;

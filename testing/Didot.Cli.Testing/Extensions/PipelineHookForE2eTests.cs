@@ -5,14 +5,16 @@ namespace Didot.Cli.Testing.Extensions;
 [DidotExtension("didot.cli.testing.extension", "Cli Testing Hook")]
 public sealed class PipelineHookForE2eTests : IPipelineExtensionHook
 {
-    public object Apply(object model)
+    public object Apply(object model) => Apply(model, null);
+
+    public object Apply(object model, IReadOnlyDictionary<string, string>? configuration)
     {
         if (!TryReadModel(model, out var firstName, out var lastName))
             return model;
 
         return new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
         {
-            ["fullname"] = $"{firstName} {lastName}".Trim(),
+            ["fullname"] = $"{firstName}{configuration?.GetValueOrDefault("separator") ?? " "}{lastName}".Trim(),
         };
     }
 

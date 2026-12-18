@@ -14,6 +14,9 @@ public static class ExtensionLoadExceptionExtensions
             ExtensionTypeNotFoundException => CliExitCode.LoadFailure,
             ExtensionTypeAmbiguousException => CliExitCode.LoadFailure,
             ExtensionInstantiationFailedException => CliExitCode.LoadFailure,
+            ExtensionExecutionException => CliExitCode.LoadFailure,
+            ExtensionStepRegistrationException => CliExitCode.LoadFailure,
+            ExtensionStepNotFoundException => CliExitCode.InvalidInput,
             _ => CliExitCode.InternalError,
         };
 }

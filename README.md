@@ -316,6 +316,15 @@ In this example:
 - Mandatory: no.
 - Example: `-o path/to/output` or `--output=path/to/output`
 
+### Extension step option
+
+- Long: `--extension-step`
+- Accept: one or more enabled extension IDs, in execution order.
+- Mandatory: no. By default, all enabled steps run in registration order.
+- Example: `--extension-step my.company.normalize my.company.enrich`
+
+IDs are case-insensitive. An unknown or disabled ID produces exit code 2.
+
 ### Extensions register command
 
 - Command: `didot extensions register <reference>`
@@ -337,8 +346,9 @@ When the reference is not a path, Didot probes in this order:
 2. current directory `/extensions`
 3. Didot installation directory `/extensions`
 4. user-level `~/.didot/extensions`
+5. additional directories configured with `DIDOT_EXTENSION_PATH` (use the platform's path separator)
 
-If more than one candidate matches, registration fails and asks for an explicit path.
+Only assemblies with valid Didot extension metadata are discovery candidates. If more than one candidate matches, registration lists their paths in deterministic order and asks for an explicit path.
 
 ### Extension loading at runtime
 
@@ -352,7 +362,12 @@ For each enabled entry, Didot:
 2. searches for exactly one class marked with `DidotExtensionAttribute`,
 3. requires that class to implement `IPipelineExtensionHook`,
 4. creates it using a public parameterless constructor,
-5. adds the instance as a render pipeline hook.
+5. registers the hook in the pipeline using its class-level extension ID.
+
+An entry can include optional extension-specific string settings, such as
+`"configuration": { "format": "short" }`. Hooks can receive these settings through
+the configuration-aware `Apply` overload. A failed hook reports the extension ID
+and cause with exit code 4.
 
 If loading fails, Didot reports a controlled diagnostic with an error code, for example:
 
