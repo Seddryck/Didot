@@ -57,16 +57,16 @@ public class FluidWrapper : BaseTemplateEngine
                 model = new { model };
         }
 
-        var context = new TemplateContext(model);
+        var options = new TemplateOptionsBuilder();
 
         // Register Mappings as Fluid filters
         foreach (var (dictName, dictValues) in Mappings)
         {
-            context.Options.Filters.AddFilter(dictName, (input, arguments, ctx) =>
+            options.AddFilter(dictName, (input, arguments, ctx) =>
             {
-                if (input is StringValue keyStr && dictValues.TryGetValue(keyStr.ToStringValue(), out var value))
+                if (input is StringValue keyStr && dictValues.TryGetValue(keyStr.ToStringValue(ctx), out var value))
                 {
-                    return new StringValue(value?.ToString() ?? string.Empty);
+                    return StringValue.Create(value?.ToString() ?? string.Empty);
                 }
                 return NilValue.Instance;
             });
@@ -74,12 +74,12 @@ public class FluidWrapper : BaseTemplateEngine
 
         foreach (var (funcName, function) in Formatters)
         {
-            context.Options.Filters.AddFilter(funcName, (input, arguments, ctx) =>
+            options.AddFilter(funcName, (input, arguments, ctx) =>
             {
-                return new StringValue(function(input.ToObjectValue()));
+                return StringValue.Create(function(input.ToObjectValue(ctx)));
             });
         }
-        return context;
+        return new TemplateContext(model, options.Build());
     }
 }
 
