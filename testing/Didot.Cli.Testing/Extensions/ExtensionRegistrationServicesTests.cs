@@ -217,7 +217,7 @@ public class ExtensionRegistrationServicesTests
             var hooks = handler.InvokeLoadExtensionHooks();
 
             Assert.That(hooks, Has.Count.EqualTo(1));
-            Assert.That(hooks[0], Is.TypeOf<PipelineHookForE2eTests>());
+            Assert.That(((PipelineExtensionStep)hooks[0]).Hook, Is.TypeOf<PipelineHookForE2eTests>());
         }
         finally
         {

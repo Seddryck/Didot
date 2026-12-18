@@ -87,6 +87,13 @@ public class RenderOptions
         CustomParser = result => ParseKeyValuePairs(result, ':', ';')
     };
 
+    public Option<string[]> ExtensionSteps { get; } = new ("--extension-step")
+    {
+        Description = "Select enabled pipeline extension IDs in execution order.",
+        Arity = ArgumentArity.OneOrMore,
+        AllowMultipleArgumentsPerToken = true
+    };
+
     public Option<string> Output { get; } = new (
         "--output", "-o"
     )

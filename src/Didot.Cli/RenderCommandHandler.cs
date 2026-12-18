@@ -35,6 +35,7 @@ public class RenderCommandHandler
         , IDictionary<string, string> parserExtensions
         , IDictionary<string, string> parserParams
         , string output
+        , IEnumerable<string>? extensionSteps = null
     )
     {
         Logger?.LogInformation("Starting RenderCommand execution.");
@@ -50,16 +51,21 @@ public class RenderCommandHandler
 
             Logger?.LogInformation("Configured {EnginerExtensionCount} template engine associations to file extensions.", engineExtensions.Count);
             var engineFactory = GetTemplateEngineFactory(engineExtensions);
-
-            Logger?.LogInformation("Configured {DataSourceFileCount} data source file(s) for processing.", sources.Count);
-            var allSources = GetSources(sources, parserFactory, parser);
-
             var templateEngine = GetTemplateEngine(engineFactory, engine, template);
             Logger?.LogInformation("Using template engine: {TemplateEngineName}.", templateEngine.GetType().Name);
 
             var hooks = LoadExtensionHooks();
+            if (extensionSteps is not null)
+            {
+                var registry = new PipelineExtensionRegistry();
+                foreach (var hook in hooks)
+                    registry.Register(hook as PipelineExtensionStep ?? PipelineExtensionStep.FromHook(hook));
+                hooks = registry.Select(extensionSteps).Cast<IPipelineExtensionHook>().ToList();
+            }
             Logger?.LogInformation("Loaded {HookCount} extension hook(s).", hooks.Count);
 
+            Logger?.LogInformation("Configured {DataSourceFileCount} data source file(s) for processing.", sources.Count);
+            var allSources = GetSources(sources, parserFactory, parser);
             var result = GetRenderedOutput(templateEngine, template, allSources, hooks);
 
             if (string.IsNullOrEmpty(output))
@@ -74,6 +80,10 @@ public class RenderCommandHandler
             }
 
             Logger?.LogInformation("RenderCommand execution completed.");
+        }
+        catch (ExtensionException ex)
+        {
+            throw ex.ToCliException();
         }
         catch (Exception ex)
         {
@@ -219,13 +229,13 @@ public class RenderCommandHandler
             throw ex.ToCliException();
         }
 
-        var hooks = new List<IPipelineExtensionHook>();
+        var registry = new PipelineExtensionRegistry();
         foreach (var source in registeredSources)
         {
             try
             {
                 var loadedExtension = AssemblyLoader.Load(source.AssemblyPath, source.Id);
-                hooks.Add(loadedExtension.Instance);
+                registry.Register(PipelineExtensionStep.FromHook(loadedExtension.Instance, source.Configuration, loadedExtension.Source));
             }
             catch (ExtensionException ex)
             {
@@ -233,6 +243,6 @@ public class RenderCommandHandler
             }
         }
 
-        return hooks;
+        return registry.Select().Cast<IPipelineExtensionHook>().ToList();
     }
 }

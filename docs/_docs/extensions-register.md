@@ -21,7 +21,7 @@ didot extensions register <reference> --name "My Extension"
 Supported `<reference>` values are:
 
 - a DLL path (absolute or relative),
-- a directory containing exactly one DLL,
+- a directory containing exactly one DLL with valid Didot extension metadata (dependency and invalid DLLs are ignored),
 - a non-path identifier (extension id, extension name, or assembly name).
 
 Examples:
@@ -41,7 +41,22 @@ When `<reference>` is not a path, Didot searches in this order:
 3. Didot installation directory `extensions/`
 4. user directory `~/.didot/extensions/`
 
-If multiple matches are found, registration fails and you must provide an explicit path.
+Additional recursive probe directories may be configured with the
+`DIDOT_EXTENSION_PATH` environment variable, separated by the platform path
+separator (semicolon on Windows, colon on Unix).
+
+For example, in PowerShell:
+
+```powershell
+$env:DIDOT_EXTENSION_PATH = 'C:\my-extensions;D:\shared-extensions'
+didot extensions register my.company.transform
+```
+
+Programmatic callers can supply custom directories to
+`ExtensionReferenceResolver` using its constructor's `customLocations` argument.
+Inaccessible directories are skipped. If no extension matches, Didot lists the
+searched locations. Multiple matches are listed in deterministic path order
+and registration requires an explicit path.
 
 ## Registry behavior
 
@@ -52,6 +67,7 @@ On success, Didot stores the extension in `didot.extensions.registry.json` with:
 - assembly path,
 - enabled flag,
 - version,
-- registration timestamp.
+- registration timestamp,
+- optional string key/value configuration.
 
 Didot rejects duplicate registrations by id or assembly path.

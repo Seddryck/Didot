@@ -12,6 +12,10 @@ public class RenderPipeline : IPipeline<RenderPipelineContext>
         ])
     { }
 
+    public RenderPipeline(PipelineExtensionRegistry registry, IEnumerable<string>? identifiers = null)
+        : this([new ParseModelStep(), new ApplyHooksStep(registry, identifiers), new RenderTemplateStep()])
+    { }
+
     public RenderPipeline(IEnumerable<IPipelineStep<RenderPipelineContext>> steps)
     {
         ArgumentNullException.ThrowIfNull(steps);

@@ -131,6 +131,15 @@ Example: `-t path/to/template` or `--template=path/to/template`
 - Mandatory: no.
 - Example: `-o path/to/output` or `--output=path/to/output`
 
+### Extension step option
+
+- Long: `--extension-step`
+- Accept: one or more enabled extension IDs, in execution order.
+- Mandatory: no. By default, all enabled steps run in registration order.
+- Example: `--extension-step my.company.normalize my.company.enrich`
+
+IDs are case-insensitive. An unknown or disabled ID produces exit code 2.
+
 ### Extensions register command
 
 - Command: `didot extensions register <reference>`
@@ -147,5 +156,6 @@ Lookup order for non-path references:
 2. current directory `/extensions`
 3. Didot installation directory `/extensions`
 4. user-level `~/.didot/extensions`
+5. additional directories configured with `DIDOT_EXTENSION_PATH` (use the platform's path separator)
 
-If multiple candidates match, registration fails and requires an explicit path.
+Only assemblies with valid Didot extension metadata are discovery candidates. Multiple matches are listed in deterministic path order and require an explicit path.

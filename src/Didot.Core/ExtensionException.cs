@@ -95,3 +95,15 @@ public sealed class ExtensionInstantiationFailedException(
         : this(WithSourcePath("Failed to instantiate extension type.", sourcePath), sourcePath, innerException)
     { }
 }
+public sealed class ExtensionExecutionException(string extensionId, string extensionName, string? sourcePath, Exception cause)
+    : ExtensionException(WithSourcePath($"Extension '{extensionId}' ({extensionName}) failed: {cause.Message}", sourcePath), sourcePath, cause)
+{
+    public string ExtensionId { get; } = extensionId;
+    public string ExtensionName { get; } = extensionName;
+}
+
+public sealed class ExtensionStepRegistrationException(string id)
+    : ExtensionException($"Pipeline extension step '{id}' is already registered.") { }
+
+public sealed class ExtensionStepNotFoundException(string id)
+    : ExtensionException($"Pipeline extension step '{id}' is not registered.") { }

@@ -1,20 +1,26 @@
-using System.Reflection;
-
 namespace Didot.Cli;
 
 public class ExtensionReferenceResolver
 {
     private ExtensionMetadataReader MetadataReader { get; }
     private string InstallationDirectory { get; }
+    private IReadOnlyList<string> CustomLocations { get; }
 
     public ExtensionReferenceResolver(ExtensionMetadataReader metadataReader)
-        : this(metadataReader, AppContext.BaseDirectory)
+        : this(metadataReader, AppContext.BaseDirectory,
+            Environment.GetEnvironmentVariable("DIDOT_EXTENSION_PATH")?.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
     { }
 
     public ExtensionReferenceResolver(ExtensionMetadataReader metadataReader, string installationDirectory)
+        : this(metadataReader, installationDirectory, null)
+    { }
+
+    public ExtensionReferenceResolver(ExtensionMetadataReader metadataReader, string installationDirectory,
+        IEnumerable<string>? customLocations)
     {
         MetadataReader = metadataReader;
         InstallationDirectory = Path.GetFullPath(installationDirectory);
+        CustomLocations = customLocations?.Select(Path.GetFullPath).ToArray() ?? [];
     }
 
     public virtual string ResolveAssemblyPath(string reference)
@@ -22,9 +28,10 @@ public class ExtensionReferenceResolver
         if (string.IsNullOrWhiteSpace(reference))
             throw new InvalidOperationException("The extension reference cannot be empty.");
 
-        return IsExplicitPath(reference)
+        reference = reference.Trim();
+        return IsExplicitPath(reference) || Directory.Exists(reference) || File.Exists(reference)
             ? ResolveFromExplicitPath(reference)
-            : ResolveFromLookup(reference.Trim());
+            : ResolveFromLookup(reference);
     }
 
     private static bool IsExplicitPath(string reference)
@@ -33,27 +40,28 @@ public class ExtensionReferenceResolver
             || reference.Contains(Path.AltDirectorySeparatorChar)
             || reference.StartsWith('.');
 
-    private static string ResolveFromDirectory(string directory)
+    private string ResolveFromDirectory(string directory)
     {
-        var assemblies = Directory.GetFiles(directory, "*.dll", SearchOption.TopDirectoryOnly)
-            .Select(Path.GetFullPath)
+        var assemblies = EnumerateDlls(directory, SearchOption.TopDirectoryOnly)
+            .Where(path => MetadataReader.TryRead(path, out _, out _))
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(path => path, StringComparer.Ordinal)
             .ToList();
 
         if (assemblies.Count == 0)
-            throw new InvalidOperationException($"No extension assembly (*.dll) found in '{directory}'.");
+            throw new InvalidOperationException($"No valid extension assembly found in '{directory}'. The directory may be inaccessible.");
 
         if (assemblies.Count > 1)
             throw new InvalidOperationException(
                 $"Multiple extension assemblies were found in '{directory}'.{Environment.NewLine}"
-                + string.Join(Environment.NewLine, assemblies.Select(x => $"- {x}"))
-            );
+                + string.Join(Environment.NewLine, assemblies.Select(x => $"- {x}")));
 
         return assemblies[0];
     }
 
     private string ResolveFromExplicitPath(string reference)
     {
-        var fullPath = Path.GetFullPath(reference.Trim());
+        var fullPath = Path.GetFullPath(reference);
         if (File.Exists(fullPath))
         {
             if (!fullPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
@@ -64,109 +72,78 @@ public class ExtensionReferenceResolver
         if (Directory.Exists(fullPath))
             return ResolveFromDirectory(fullPath);
 
-        throw new InvalidOperationException($"No file or directory found for reference '{reference}'.");
+        throw new InvalidOperationException($"No accessible file or directory found for reference '{reference}'.");
     }
 
     private string ResolveFromLookup(string reference)
     {
-        var candidates = FindCandidates(reference).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var locations = ProbeLocations().ToArray();
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var candidates = locations
+            .SelectMany(location => EnumerateDlls(location.Directory, location.SearchOption))
+            .Distinct(comparer)
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(path => path, StringComparer.Ordinal)
+            .Where(path => Matches(path, reference))
+            .ToList();
 
         if (candidates.Count == 0)
-            throw new InvalidOperationException($"No extension matches '{reference}'.");
+            throw new InvalidOperationException($"No extension matches '{reference}'. Searched: "
+                + string.Join(", ", locations.Select(x => x.Directory).Distinct(comparer)));
 
         if (candidates.Count > 1)
-        {
             throw new InvalidOperationException(
                 $"Multiple extensions match '{reference}'.{Environment.NewLine}{Environment.NewLine}"
                 + "Found:" + Environment.NewLine
                 + string.Join(Environment.NewLine, candidates.Select(x => $"- {x}"))
                 + Environment.NewLine + Environment.NewLine
                 + "Register one explicitly:" + Environment.NewLine
-                + $"didot extensions register \"{candidates[0]}\""
-            );
-        }
+                + $"didot extensions register \"{candidates[0]}\"");
 
         return candidates[0];
     }
 
-    private IEnumerable<string> FindCandidates(string reference)
+    private bool Matches(string path, string reference)
+        => MetadataReader.TryRead(path, out var metadata, out _) && metadata is not null
+            && (metadata.Id.Equals(reference, StringComparison.OrdinalIgnoreCase)
+                || metadata.Name.Equals(reference, StringComparison.OrdinalIgnoreCase)
+                || metadata.AssemblyName.Equals(reference, StringComparison.OrdinalIgnoreCase));
+
+    private IEnumerable<(string Directory, SearchOption SearchOption)> ProbeLocations()
     {
-        var normalizedReference = reference.Trim();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var assemblyPath in ProbeAssemblyPaths())
-        {
-            var fullPath = Path.GetFullPath(assemblyPath);
-            if (!seen.Add(fullPath))
-                continue;
-
-            var assemblyName = GetAssemblyName(fullPath);
-            if (assemblyName is null)
-                continue;
-
-            if (assemblyName.Equals(normalizedReference, StringComparison.OrdinalIgnoreCase))
-            {
-                yield return fullPath;
-                continue;
-            }
-
-            if (!MetadataReader.TryRead(fullPath, out var metadata, out _ ) || metadata is null)
-                continue;
-
-            if (metadata.Id.Equals(normalizedReference, StringComparison.OrdinalIgnoreCase)
-                || metadata.Name.Equals(normalizedReference, StringComparison.OrdinalIgnoreCase))
-            {
-                yield return fullPath;
-            }
-        }
+        var current = Directory.GetCurrentDirectory();
+        yield return (current, SearchOption.TopDirectoryOnly);
+        yield return (Path.Combine(current, "extensions"), SearchOption.AllDirectories);
+        yield return (Path.Combine(InstallationDirectory, "extensions"), SearchOption.AllDirectories);
+        yield return (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".didot", "extensions"), SearchOption.AllDirectories);
+        foreach (var location in CustomLocations)
+            yield return (location, SearchOption.AllDirectories);
     }
 
-    private static string? GetAssemblyName(string assemblyPath)
+    private IEnumerable<string> EnumerateDlls(string directory, SearchOption searchOption)
     {
-        try
-        {
-            return AssemblyName.GetAssemblyName(assemblyPath).Name;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private IEnumerable<string> ProbeAssemblyPaths()
-    {
-        var currentDirectory = Directory.GetCurrentDirectory();
-        var currentExtensions = Path.Combine(currentDirectory, "extensions");
-        var installationExtensions = Path.Combine(InstallationDirectory, "extensions");
-        var userExtensions = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".didot",
-            "extensions");
-
-        foreach (var path in EnumerateDlls(currentDirectory, SearchOption.TopDirectoryOnly))
-            yield return path;
-
-        foreach (var path in EnumerateDlls(currentExtensions, SearchOption.AllDirectories))
-            yield return path;
-
-        foreach (var path in EnumerateDlls(installationExtensions, SearchOption.AllDirectories))
-            yield return path;
-
-        foreach (var path in EnumerateDlls(userExtensions, SearchOption.AllDirectories))
-            yield return path;
-    }
-
-    private static IEnumerable<string> EnumerateDlls(string directory, SearchOption searchOption)
-    {
-        if (!Directory.Exists(directory))
-            return [];
-
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = searchOption == SearchOption.AllDirectories,
             IgnoreInaccessible = true,
         };
 
-        return Directory.EnumerateFiles(directory, "*.dll", options);
+        // Materialize inside the catch because enumeration can fail lazily.
+        try
+        {
+            return GetDlls(directory, options);
+        }
+        catch (IOException)
+        {
+            return [];
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
+
+    protected virtual string[] GetDlls(string directory, EnumerationOptions options)
+        => Directory.GetFiles(directory, "*.dll", options);
 }

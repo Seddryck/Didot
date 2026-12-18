@@ -31,14 +31,14 @@ public class ProgramTests
     private string ReadErrorStream()
     {
         ErrorStream.Position = 0;
-        using var reader = new StreamReader(ErrorStream);
+        using var reader = new StreamReader(ErrorStream, leaveOpen: true);
         return reader.ReadToEnd();
     }
 
     private string ReadOutputStream()
     {
         OutputStream.Position = 0;
-        using var reader = new StreamReader(OutputStream);
+        using var reader = new StreamReader(OutputStream, leaveOpen: true);
         return reader.ReadToEnd().Standardize();
     }
 
@@ -124,9 +124,10 @@ public class ProgramTests
             Assert.That(entries[0].Name, Is.EqualTo("Hook E2E"));
         });
 
-    [Test]
+    [TestCase(null, "Ada Lovelace", false)]
+    [TestCase("-", "Ada-Lovelace", true)]
     [NonParallelizable]
-    public async Task Main_Render_WithRegisteredExtension_AppliesHook()
+    public async Task Main_Render_WithRegisteredExtension_AppliesHook(string? separator, string expected, bool selectExplicitly)
         => await ExecuteWithIsolatedRegistry(async registryPath =>
         {
             var repository = new Cli.InstallationExtensionRegistryRepository(registryPath);
@@ -136,6 +137,7 @@ public class ProgramTests
                 Name = "Cli Testing Extension",
                 Assembly = typeof(Extensions.PipelineHookForE2eTests).Assembly.Location,
                 Enabled = true,
+                Configuration = separator is null ? null : new() { ["separator"] = separator },
                 Version = "1.0.0",
                 RegisteredAt = DateTimeOffset.UtcNow,
             });
@@ -152,14 +154,20 @@ public class ProgramTests
                 Directory.SetCurrentDirectory(directory);
                 try
                 {
-                    var exitCode = await Program.Main([
-                        "-t", "template.hbs",
-                        "-s", "source.json",
-                        "-r", "json"
-                    ]);
+                    var args = new List<string> { "-t", "template.hbs", "-s", "source.json", "-r", "json" };
+                    if (selectExplicitly)
+                        args.AddRange(["--extension-step", "DIDOT.CLI.TESTING.EXTENSION"]);
+
+                    var exitCode = await Program.Main(args.ToArray());
 
                     Assert.That(exitCode, Is.Zero, message: ReadErrorStream());
-                    Assert.That(ReadOutputStream(), Is.EqualTo("Ada Lovelace"));
+                    Assert.That(ReadOutputStream(), Is.EqualTo(expected));
+
+                    args = ["-t", "template.hbs", "-s", "source.json", "-r", "json",
+                        "--extension-step", "missing-extension"];
+                    exitCode = await Program.Main(args.ToArray());
+                    Assert.That(exitCode, Is.EqualTo((int)CliExitCode.InvalidInput));
+                    Assert.That(ReadErrorStream(), Does.Contain("ExtensionStepNotFoundException").And.Contain("missing-extension"));
                 }
                 finally
                 {
@@ -195,8 +203,8 @@ public class ProgramTests
                 "-r", "json"
             ]);
 
-            Assert.That(exitCode, Is.Not.Zero);
-            Assert.That(ReadErrorStream(), Does.Contain("hook was applied"));
+            Assert.That(exitCode, Is.EqualTo((int)CliExitCode.LoadFailure));
+            Assert.That(ReadErrorStream(), Does.Contain("hook was applied").And.Contain("didot.cli.testing.throwing").And.Contain("ExtensionExecutionException"));
         });
 
     [Test]

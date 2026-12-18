@@ -16,6 +16,10 @@ public sealed class ExtensionRegistryEntry
     [JsonPropertyName("enabled")]
     public bool Enabled { get; init; } = true;
 
+    [JsonPropertyName("configuration")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? Configuration { get; init; }
+
     [JsonPropertyName("version")]
     public required string Version { get; init; }
 

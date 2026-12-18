@@ -11,10 +11,12 @@ public class ExtensionMetadataReader
         metadata = null;
         error = null;
 
+        var context = new AssemblyLoadContext(null, isCollectible: true);
         try
         {
             var fullPath = Path.GetFullPath(assemblyPath);
-            var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(fullPath);
+            using var stream = File.OpenRead(fullPath);
+            var assembly = context.LoadFromStream(stream);
             var attribute = assembly.GetCustomAttribute<DidotExtensionAttribute>();
             if (attribute is null)
             {
@@ -53,6 +55,10 @@ public class ExtensionMetadataReader
         {
             error = ex.Message;
             return false;
+        }
+        finally
+        {
+            context.Unload();
         }
     }
 
